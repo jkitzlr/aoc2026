@@ -18,7 +18,12 @@ fn readFile(
     }
 }
 
-fn frequencySorted(data: []const u32, allocator: std.mem.Allocator) ![]u32 {
+const SortOrder = enum {
+    ascending,
+    descending,
+};
+
+fn frequencySorted(data: []const u32, allocator: std.mem.Allocator, order: SortOrder) ![]u32 {
     // map items to their counts
     var map: std.array_hash_map.Auto(u32, usize) = .empty;
     defer map.deinit(allocator);
@@ -29,17 +34,35 @@ fn frequencySorted(data: []const u32, allocator: std.mem.Allocator) ![]u32 {
     }
 
     // sort the elements based on count
+    // TODO: should conditionally generate the struct, avoid elementwise checks
     const Context = struct {
         values: []const usize,
+        order: SortOrder,
 
         pub fn lessThan(ctx: @This(), a: usize, b: usize) bool {
-            return ctx.values[a] > ctx.values[b];
+            return switch (ctx.order) {
+                .ascending => ctx.values[a] < ctx.values[b],
+                .descending => ctx.values[a] > ctx.values[b],
+            };
         }
     };
-    map.sort(Context{ .values = map.values() });
+    map.sort(Context{ .values = map.values(), .order = order });
 
     // return the corresponding keys in sorted order
     return allocator.dupe(u32, map.keys());
+}
+
+const AppError = error{InvalidInput};
+
+fn parseArg(args: []const [:0]const u8) AppError!SortOrder {
+    if (args.len != 2) {
+        std.debug.print("Must provide a value for sort order!", .{});
+        return AppError.InvalidInput;
+    }
+    const arg = args[1];
+
+    // this formatting, ick
+    return if (std.mem.eql(u8, arg, "ascending")) SortOrder.ascending else if (std.mem.eql(u8, arg, "descending")) SortOrder.descending else AppError.InvalidInput;
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -50,6 +73,11 @@ pub fn main(init: std.process.Init) !void {
 
     const allocator = gpa.allocator();
 
+    const args = try init.minimal.args.toSlice(allocator);
+    defer allocator.free(args);
+
+    const order = try parseArg(args);
+
     var list: std.ArrayList(u32) = .empty;
     errdefer list.deinit(allocator);
 
@@ -58,9 +86,7 @@ pub fn main(init: std.process.Init) !void {
     const data: []u32 = try list.toOwnedSlice(allocator);
     defer allocator.free(data);
 
-    // std.debug.print("data[0] = {d}\n", .{data[0]});
-
-    const freq = try frequencySorted(data, allocator);
+    const freq = try frequencySorted(data, allocator, order);
     defer allocator.free(freq);
 
     var result: u32 = 1;
@@ -69,7 +95,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     std.debug.print(
-        "The product of the 3 most-occurring elements are: {d}\n",
+        "The product of the top 3 elements are: {d}\n",
         .{result},
     );
 }
