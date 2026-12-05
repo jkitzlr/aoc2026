@@ -7,6 +7,7 @@ const std = @import("std");
 // And I'd expect the generated code to be branchless.
 const Path = struct {
     path: []const u8,
+    allocator: std.mem.Allocator,
 
     const Waypoint = enum {
         red,
@@ -32,10 +33,23 @@ const Path = struct {
         }
     };
 
+    // TODO: it's not strictly required to do a copy here but simpler to manage own mem
+    pub fn init(input: []const u8, allocator: std.mem.Allocator) !Path {
+        const buffer = try allocator.alloc(u8, input.len);
+        @memcpy(buffer[0..input.len], input);
+        return .{
+            .path = buffer,
+            .allocator = allocator,
+        };
+    }
+
     pub fn fromFile(io: std.Io, path: []const u8, allocator: std.mem.Allocator) !Path {
         const cwd = std.Io.Dir.cwd();
         const contents: []const u8 = try cwd.readFileAlloc(io, path, allocator, .unlimited);
-        return .{ .path = contents };
+        return .{
+            .path = contents,
+            .allocator = allocator,
+        };
     }
 
     pub fn deinit(self: Path, allocator: std.mem.Allocator) void {
@@ -61,6 +75,45 @@ const Path = struct {
         }
         return dist;
     }
+
+    pub fn maxDistance(self: Path) !usize {
+        var map: std.array_hash_map.Auto(u8, usize) = .empty;
+        defer map.deinit(self.allocator);
+
+        for (self.path) |point| {
+            if (point == '\n') break;
+
+            const rslt = try map.getOrPutValue(self.allocator, point, 0);
+            rslt.value_ptr.* += 1;
+        }
+
+        // the loop below will result in an off-by-1 error when starting from r
+        // (which for this problem, we know is the case)
+        var total: usize = 1;
+
+        // variable used to track the distance between current color and next;
+        // if a color is missing, then the distance between prev and next
+        // gets decremented as opposed to performing a distance calc
+        var dist: usize = 5;
+
+        // being lazy here; since this problem starts at red and we're jumping 5 points
+        // each time, already know the optimal sequence
+        const seq = [6]u8{ 'r', 'v', 'b', 'g', 'y', 'o' };
+        for (seq) |point| {
+            if (!map.contains(point)) {
+                dist -= 1;
+                continue;
+            }
+
+            const count = map.get(point) orelse unreachable;
+            total += (count - 1) * 6 + dist;
+
+            // reset dist for the next iteration
+            dist = 5;
+        }
+
+        return total;
+    }
 };
 
 pub fn main(init: std.process.Init) !void {
@@ -71,42 +124,64 @@ pub fn main(init: std.process.Init) !void {
     defer path.deinit(allocator);
 
     const dist = path.calculateDistance();
-
     std.debug.print("Total distance traveled = {d}\n", .{dist});
+
+    const max_dist = try path.maxDistance();
+    std.debug.print("Maximum possible distance = {d}\n", .{max_dist});
 }
 
-test "first example from the prompt" {
+test "part 1 first example" {
     const allocator = std.testing.allocator;
-
-    const buffer = try allocator.alloc(u8, 6);
-    @memcpy(buffer[0..6], "roygbv");
-
-    const path: Path = .{ .path = buffer };
+    const path: Path = try .init("roygbv", allocator);
     defer path.deinit(allocator);
 
     try std.testing.expectEqual(path.calculateDistance(), 11);
 }
 
-test "second example from the prompt" {
+test "part 1 second example" {
     const allocator = std.testing.allocator;
-
-    const buffer = try allocator.alloc(u8, 6);
-    @memcpy(buffer[0..6], "vbgyor");
-
-    const path: Path = .{ .path = buffer };
+    const path: Path = try .init("vbgyor", allocator);
     defer path.deinit(allocator);
 
     try std.testing.expectEqual(path.calculateDistance(), 30);
 }
 
-test "third example from the prompt" {
+test "part 1 third example" {
     const allocator = std.testing.allocator;
-
-    const buffer = try allocator.alloc(u8, 6);
-    @memcpy(buffer[0..6], "vvvvvv");
-
-    const path: Path = .{ .path = buffer };
+    const path: Path = try .init("vvvvvv", allocator);
     defer path.deinit(allocator);
 
     try std.testing.expectEqual(path.calculateDistance(), 35);
+}
+
+test "part 2 first example" {
+    const allocator = std.testing.allocator;
+    const path: Path = try .init("rybryb", allocator);
+    defer path.deinit(allocator);
+
+    try std.testing.expectEqual(try path.maxDistance(), 32);
+}
+
+test "part 2 second example" {
+    const allocator = std.testing.allocator;
+    const path: Path = try .init("vrvbvg", allocator);
+    defer path.deinit(allocator);
+
+    try std.testing.expectEqual(try path.maxDistance(), 33);
+}
+
+test "part 2 third example" {
+    const allocator = std.testing.allocator;
+    const path: Path = try .init("groovyyoyo", allocator);
+    defer path.deinit(allocator);
+
+    try std.testing.expectEqual(try path.maxDistance(), 55);
+}
+
+test "part 2 fourth example" {
+    const allocator = std.testing.allocator;
+    const path: Path = try .init("roygbvroygbvroygbv", allocator);
+    defer path.deinit(allocator);
+
+    try std.testing.expectEqual(try path.maxDistance(), 103);
 }
