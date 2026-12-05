@@ -1,6 +1,6 @@
 const std = @import("std");
 
-// can model this problem using an additive module group
+// can model this problem using an additive modular group
 // I'm far from an expert on group theory but was able to look up the algorithm
 // for subtraction (adding the inverse) and then adjust for the "off-by-one"
 // when computing distances. Not super rigorous but seems to work.
